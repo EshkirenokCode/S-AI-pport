@@ -118,7 +118,7 @@ test("analyst: evidence is available, approval is restricted", async ({
   ).toHaveCount(0);
 });
 
-test("permanent integration error is escalated without a repair", async ({
+test("permanent integration error needs review without a repair", async ({
   page,
 }) => {
   await page

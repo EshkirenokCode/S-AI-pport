@@ -26,7 +26,6 @@ import {
   TriangleAlert,
   Unplug,
   X,
-  Zap,
 } from "lucide-react";
 import { Dialog } from "./Dialog";
 import { TimelineEvent } from "./TimelineEvent";
@@ -110,6 +109,16 @@ const label = (v: string) =>
     unknown: "Outcome uncertain",
     approved: "Approved",
   })[v] || v.replaceAll("_", " ");
+const auditLabel = (verb: string) =>
+  ({
+    "investigation.queued": "Investigation queued",
+    "investigation.cancelled": "Investigation cancelled",
+    "action.approved": "Repair approved",
+    "action.rejected": "Repair declined",
+    "action.verified": "Repair verified",
+    "action.verification_failed": "Repair could not be verified",
+    "draft.saved": "Reply draft saved",
+  })[verb] || verb.replaceAll(".", " ").replaceAll("_", " ");
 const initials = (s: string) =>
   s
     .split(" ")
@@ -165,6 +174,9 @@ export default function App() {
     draftRef = useRef(draft),
     casePanel = useRef<HTMLElement>(null),
     queueSearch = useRef<HTMLInputElement>(null);
+  const [savingRuns, setSavingRuns] = useState<Set<string>>(new Set());
+  const savesInFlight = useRef(new Set<string>());
+  const runRevision = useRef(0);
   const runRef = useRef(run);
   runRef.current = run;
   draftRef.current = draft;
@@ -298,9 +310,10 @@ export default function App() {
       if (refreshing || !active) return;
       refreshing = true;
       const revision = draftRevision.current;
+      const snapshot = runRevision.current;
       try {
         const r = await api<Run>("/runs/" + runId);
-        if (!active) return;
+        if (!active || runRevision.current !== snapshot) return;
         setRun(r);
         setConnected(true);
         if (!busy(r) && syncedStatus !== r.status) {
@@ -308,7 +321,7 @@ export default function App() {
             api<Ticket[]>("/tickets"),
             api<NonNullable<typeof detail>>("/tickets/" + tid),
           ]);
-          if (active) {
+          if (active && runRevision.current === snapshot) {
             setTickets(ts);
             setDetail(d);
             syncedStatus = r.status;
@@ -316,12 +329,12 @@ export default function App() {
               setDraft(r.result.reply || "");
           }
         }
-        if (selectedRunFinished(r)) {
+        if (runRevision.current === snapshot && selectedRunFinished(r)) {
           clearInterval(timer);
           es.close();
         }
       } catch (e) {
-        if (active) {
+        if (active && runRevision.current === snapshot) {
           setConnected(false);
           if (e instanceof ApiError && e.status === 401)
             setError(
@@ -363,6 +376,7 @@ export default function App() {
       const fresh = await api<Run>("/runs/" + r.id);
       if (selectedRef.current === ticketId) {
         const reply = localDraft(fresh);
+        runRevision.current++;
         setRun(fresh);
         setDraft(reply);
         setSaved(false);
@@ -371,7 +385,7 @@ export default function App() {
       }
       await loadQueue();
     } catch (e) {
-      setError((e as Error).message);
+      if (selectedRef.current === ticketId) setError((e as Error).message);
     } finally {
       setPending(false);
     }
@@ -389,6 +403,7 @@ export default function App() {
       });
       const fresh = await api<Run>("/runs/" + runId);
       if (selectedRef.current === ticketId) {
+        runRevision.current++;
         setRun(fresh);
         setDraft(fresh.result.reply || "");
         draftDirty.current = false;
@@ -400,7 +415,7 @@ export default function App() {
       }
       await loadQueue();
     } catch (e) {
-      setError((e as Error).message);
+      if (selectedRef.current === ticketId) setError((e as Error).message);
     } finally {
       setPending(false);
     }
@@ -412,21 +427,27 @@ export default function App() {
     try {
       await api("/runs/" + runId + "/cancel", { method: "POST" });
       const fresh = await api<Run>("/runs/" + runId);
-      if (selectedRef.current === ticketId) setRun(fresh);
+      if (selectedRef.current === ticketId) {
+        runRevision.current++;
+        setRun(fresh);
+      }
       await loadQueue();
     } catch (e) {
-      setError((e as Error).message);
+      if (selectedRef.current === ticketId) setError((e as Error).message);
     }
   }
   async function save() {
-    if (!run) return;
+    if (!run || savesInFlight.current.has(run.id)) return;
     const ticketId = selected,
       runId = run.id,
       text = draft;
+    savesInFlight.current.add(runId);
+    setSavingRuns(new Set(savesInFlight.current));
+    setError("");
     try {
-      await api("/runs/" + run.id + "/draft", {
+      await api("/runs/" + runId + "/draft", {
         method: "PATCH",
-        body: JSON.stringify({ reply: draft }),
+        body: JSON.stringify({ reply: text }),
       });
       if (
         selectedRef.current === ticketId &&
@@ -443,14 +464,20 @@ export default function App() {
         }
       }
     } catch (e) {
-      setError((e as Error).message);
+      if (selectedRef.current === ticketId && runRef.current?.id === runId)
+        setError((e as Error).message);
+    } finally {
+      savesInFlight.current.delete(runId);
+      setSavingRuns(new Set(savesInFlight.current));
     }
   }
   async function openSource(s: Source) {
+    const ticketId = selected;
     try {
-      setSource(await api<Source>("/documents/" + s.id));
+      const document = await api<Source>("/documents/" + s.id);
+      if (selectedRef.current === ticketId) setSource(document);
     } catch (e) {
-      setError((e as Error).message);
+      if (selectedRef.current === ticketId) setError((e as Error).message);
     }
   }
   async function activity() {
@@ -969,7 +996,7 @@ export default function App() {
                           <div className="result-card warning">
                             <TriangleAlert size={20} />
                             <div>
-                              <h3>Further review is needed</h3>
+                              <h3>Investigation stopped</h3>
                               <p>{run.error}</p>
                             </div>
                           </div>
@@ -1022,8 +1049,8 @@ export default function App() {
                               <div className="missing-info">
                                 <strong>
                                   {run.result.verification?.verified
-                                    ? "Information requested during investigation"
-                                    : "Still needed"}
+                                    ? "Earlier requests"
+                                    : "Needs attention"}
                                 </strong>
                                 {run.result.missing_information.map((m, i) => (
                                   <p key={i}>{m}</p>
@@ -1050,9 +1077,6 @@ export default function App() {
                         {activeAction && (
                           <div className={"action-card " + activeAction.status}>
                             <div className="action-top">
-                              <span className="action-symbol">
-                                <Zap size={20} />
-                              </span>
                               <div>
                                 <div className="section-kicker">
                                   {activeAction.status === "pending"
@@ -1081,7 +1105,7 @@ export default function App() {
                             <div className="action-object">
                               <span>Exact event</span>
                               <code>{activeAction.target_id}</code>
-                              <span>State version</span>
+                              <span>Account version</span>
                               <code>
                                 {activeAction.payload.expected_version}
                               </code>
@@ -1171,6 +1195,7 @@ export default function App() {
                                 draftRevision.current++;
                                 draftDirty.current = true;
                                 setSaved(false);
+                                setCopied(false);
                               }}
                             />
                             <div className="reply-footer">
@@ -1203,10 +1228,19 @@ export default function App() {
                               </button>
                               <button
                                 className="outline-button"
+                                disabled={savingRuns.has(run.id)}
                                 onClick={() => void save()}
                               >
-                                {saved ? <Check size={13} /> : null}
-                                {saved ? "Saved" : "Save draft"}
+                                {savingRuns.has(run.id) ? (
+                                  <LoaderCircle size={13} className="spin" />
+                                ) : saved ? (
+                                  <Check size={13} />
+                                ) : null}
+                                {savingRuns.has(run.id)
+                                  ? "Saving…"
+                                  : saved
+                                    ? "Saved"
+                                    : "Save draft"}
                               </button>
                             </div>
                           </div>
@@ -1430,8 +1464,8 @@ export default function App() {
                       }[]
                     ).map((a, i) => (
                       <div key={i}>
-                        <Check size={14} />
-                        <span>{a.verb}</span>
+                        <Clock size={14} />
+                        <span>{auditLabel(a.verb)}</span>
                         <code>{short(a.object_id)}</code>
                         <time>
                           {new Date(a.created_at).toLocaleTimeString()}

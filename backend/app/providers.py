@@ -53,11 +53,11 @@ def offline_next(ticket, messages):
     account = results["get_account_context"]
     disposition, summary, facts, missing = (
         "needs_human",
-        "The available evidence requires a human review.",
+        "A support operator needs to review this account.",
         [],
         [],
     )
-    reply = "I checked the available account information. A support operator needs to review the evidence before we proceed."
+    reply = "The account needs a manual review before we can make a change."
     if family != "configuration":
         state = {"id": account.get("id"), "plan": account.get("plan"), "version": account.get("version")}
         key = "billing" if family == "billing" else "delivery"
@@ -72,21 +72,21 @@ def offline_next(ticket, messages):
             facts.append(f"Event {event['id']}: {event['status']}; last error: {event.get('error', 'none')}.")
         try:
             if not docs or not event:
-                raise PolicyError("An event or applicable procedure is missing.")
+                raise PolicyError("The event or recovery procedure is missing. An operator needs to review the records.")
             eligible(state, kind, event["id"])
             if "propose_action" not in results:
                 return [tool_call("propose_action", {"kind": kind, "target_id": event["id"]})]
             if "proposal" in results["propose_action"]:
                 disposition = "propose_action"
                 summary = (
-                    "The payment succeeded, but a transient billing event failure left access on Free."
+                    "The payment succeeded, but the access update failed. The account is still on Free."
                     if family == "billing"
-                    else "A transient delivery failure left this event undelivered. The cooldown has elapsed."
+                    else "The event failed to arrive. The destination allows another attempt now."
                 )
                 reply = (
-                    "I confirmed the payment and found a failed access update. A safe reprocessing operation is awaiting operator approval; it will not charge you again."
+                    "Your payment went through, but the access update failed. An operator needs to approve another attempt. You will not be charged again."
                     if family == "billing"
-                    else "I found a transient delivery failure. One retry is awaiting operator approval. We will check the destination acknowledgement afterward."
+                    else "The event was not delivered. An operator needs to approve another attempt before we retry it."
                 )
             else:
                 missing.append(results["propose_action"].get("error", "Proposal rejected"))
@@ -99,34 +99,34 @@ def offline_next(ticket, messages):
             ):
                 disposition, summary = (
                     "resolved",
-                    "The paid Pro entitlement is already active and the event was processed.",
+                    "Pro access is already active. The billing event has been processed.",
                 )
-                reply = "I verified that your Pro access is active and the payment event has already been processed. No repair or additional charge is needed."
+                reply = "Your Pro access is active. The payment event has already been processed, so no further action is needed."
             elif family == "integration" and event and event["status"] == "delivered" and event.get("acknowledged") is True:
                 disposition = "resolved"
                 summary = "The destination already acknowledged this delivery."
                 reply = "I checked the event. The destination has already acknowledged delivery, so no retry is needed."
             else:
                 missing.append(str(e))
-                summary = "The evidence does not satisfy the repair preconditions. Human review is required."
+                summary = "A support operator needs to review this account."
     elif "regional event mirroring" in ticket["body"].lower():
         disposition, summary = (
             "clarify",
-            "The current documentation does not define a regional event mirroring setting.",
+            "Product 2.4 has no documented regional event mirroring setting.",
         )
-        missing = ["Confirm the intended feature and supported product configuration with the product team."]
-        reply = "I could not find a supported regional event mirroring setting in the current documentation. Could you describe the destination and outcome you need?"
+        missing = ["Ask which events and destination the customer needs."]
+        reply = "There is no regional event mirroring setting in the documentation for version 2.4. Which events do you need to send, and to what destination?"
     elif docs:
         disposition, summary = (
             "resolved",
-            "The current 2.4 documentation explains the retry settings and supported response types.",
+            "Version 2.4 allows up to three retry attempts.",
         )
         facts = [
             "Product version: 2.4.",
-            "Retry attempts: 0–3; default 3.",
+            "Retry attempts: 0 to 3. The default is 3.",
             "Retryable failures: 429, 503, and network timeouts.",
         ]
-        reply = "In version 2.4, open Settings → Integrations → Webhooks, select your endpoint, then Delivery policy. Set Retry attempts from 0 to 3 (default 3), save, and send a test event. Retries use 30 seconds, 2 minutes, and 10 minutes; 429 respects Retry-After. Correct credentials for 401/403 instead of retrying."
+        reply = "In version 2.4, open Webhooks under Settings and Integrations. Select your endpoint and open Delivery policy. Set Retry attempts from 0 to 3. The default is 3. Save and send a test event. Retries run after 30 seconds, 2 minutes, and 10 minutes. A 429 response follows Retry-After. For 401 or 403 errors, correct the credentials before trying again."
     return [
         tool_call(
             "finish_investigation",

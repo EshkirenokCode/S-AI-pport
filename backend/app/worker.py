@@ -150,8 +150,8 @@ class Worker:
                     result = {
                         **current["result"],
                         "disposition": "needs_human",
-                        "summary": "The repair could not be verified. Review the execution record before taking another action.",
-                        "reply": "We are reviewing the account issue and cannot confirm restoration yet. The case requires further investigation.",
+                        "summary": "The repair is unconfirmed. Check the run details before trying again.",
+                        "reply": "We could not confirm the repair. A support operator needs to check the account.",
                     }
                     await c.execute("UPDATE runs SET result=%s WHERE id=%s", (js(result), run["id"]))
                 await c.execute(
@@ -371,21 +371,21 @@ class Worker:
             effect = f"plan {state['plan']}" if billing else f"event {event['id']} acknowledged"
             result["facts"].append(f"After repair: {effect}. Account version {state['version']}.")
             result["summary"] = (
-                "The paid Pro access is restored. The account was read again and the billing event is processed."
+                "Pro access is restored. The billing event is processed."
                 if action["kind"] == "reprocess_billing_event"
-                else "The event was delivered. A fresh read confirms the destination acknowledgement."
+                else "The destination acknowledgement confirms delivery."
             )
             result["reply"] = (
-                "Your Pro access has been restored. I reprocessed the failed access-update event and checked that your account is now on Pro. No additional charge was made."
+                "Your account is now on Pro. We retried the failed access update and checked the result. No additional charge was made."
                 if action["kind"] == "reprocess_billing_event"
-                else "The event has now been delivered. I retried the failed delivery and verified the destination acknowledgement."
+                else "We retried the event, and the destination confirmed that it arrived."
             )
         else:
             result["summary"] = (
-                "The operation returned a receipt, but the expected change was not verified. Human review is required."
+                "The operation completed, but the account did not reach the expected state."
             )
             result["reply"] = (
-                "The recovery operation completed, but I could not verify that it restored the expected state. I have escalated this for further investigation."
+                "We ran the recovery operation but could not verify the result. A support operator needs to review the account."
             )
         await self.finish(
             run, "completed" if verified else "needs_human", repair=(action, receipt, result)

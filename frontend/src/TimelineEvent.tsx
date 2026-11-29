@@ -8,17 +8,21 @@ import {
 } from "lucide-react";
 import type { RunEvent } from "./types";
 const steps: Record<string, string> = {
-  get_account_context: "Account identified",
-  get_billing_state: "Payment and access checked",
-  get_delivery_state: "Delivery attempts inspected",
-  search_documentation: "Relevant procedures found",
-  read_document: "Procedure and version checked",
-  propose_action: "A precise repair proposed",
-  finish_investigation: "Findings prepared",
+  get_account_context: "Read account",
+  get_billing_state: "Read billing records",
+  get_delivery_state: "Read delivery records",
+  search_documentation: "Search documentation",
+  read_document: "Read procedure",
+  propose_action: "Propose repair",
+  finish_investigation: "Record findings",
 };
 
 export function TimelineEvent({ event: e }: { event: RunEvent }) {
-  const isError = e.kind === "tool_error" || e.kind === "verification_failed";
+  const isError =
+    e.kind === "tool_error" ||
+    e.kind === "verification_failed" ||
+    !!e.data.result?.error ||
+    e.data.status === "failed";
   const title = e.data.tool ? steps[e.data.tool] || e.title : e.title;
   const result = e.data.result;
   let subtitle = "";
@@ -27,7 +31,7 @@ export function TimelineEvent({ event: e }: { event: RunEvent }) {
     if (result.documents)
       subtitle =
         result.documents.length +
-        " applicable source" +
+        " source" +
         (result.documents.length === 1 ? "" : "s");
     if (result.document)
       subtitle = result.document.title + " · v" + result.document.version;

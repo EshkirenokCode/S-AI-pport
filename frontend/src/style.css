@@ -831,16 +831,6 @@ pre {
   align-items: center;
   gap: 10px;
 }
-.action-symbol {
-  display: grid;
-  place-items: center;
-  width: 33px;
-  height: 33px;
-  background: #f9edd6;
-  border-radius: 2px;
-  color: #82642d;
-  flex-shrink: 0;
-}
 .action-top h3 {
   font-size: 14px;
   font-weight: 500;
@@ -928,10 +918,6 @@ pre {
 .action-card.succeeded {
   background: #fdfdfc;
   border-color: #e2e9e6;
-}
-.action-card.succeeded .action-symbol {
-  background: #eaf4ee;
-  color: #4e7060;
 }
 .action-card.rejected,
 .action-card.cancelled,

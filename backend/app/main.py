@@ -283,8 +283,8 @@ async def cancel(run_id: UUID, request: Request, actor=Depends(identity)):
                     result = {
                         **run["result"],
                         "disposition": "needs_human",
-                        "summary": "The investigation was cancelled before a repair was executed.",
-                        "reply": "The investigation was cancelled. No repair was made during this run; the case is available for manual review.",
+                        "summary": "Investigation cancelled. No repair was run.",
+                        "reply": "The investigation was cancelled before we made a change. A support operator can review the account.",
                     }
                     await c.execute("UPDATE runs SET result=%s WHERE id=%s", (js(result), run_id))
                 await c.execute(
@@ -354,8 +354,8 @@ async def decide(action_id: UUID, body: Decision, request: Request, actor=Depend
             result = {
                 **run["result"],
                 "disposition": "needs_human",
-                "summary": "The proposed repair was declined. No operation was executed; human review is required.",
-                "reply": "We reviewed the account issue and have escalated it for further investigation. No repair or additional charge was made.",
+                "summary": "The operator declined the repair. No change was made.",
+                "reply": "The repair was declined. A support operator needs to review the account. No repair or additional charge was made.",
             }
             await c.execute("UPDATE runs SET result=%s WHERE id=%s", (js(result), run["id"]))
             await c.execute(

@@ -51,7 +51,7 @@ test("decline shows final review state and keeps access unchanged", async ({
   await expect(page.locator(".findings")).toContainText("declined");
   await expect(
     page.getByRole("textbox", { name: "Customer reply draft" }),
-  ).toHaveValue(/escalated/);
+  ).toHaveValue(/support operator needs to review/);
   await expect(page.locator(".plan-pill")).toHaveText("Free");
 });
 
@@ -228,4 +228,149 @@ test("a failed rerun keeps verified findings and the current draft", async ({
     page.getByText("Outcome verified", { exact: true }),
   ).toBeVisible();
   await expect(reply).toHaveValue("Access verified. Please sign in again.");
+});
+
+test("a pending save cannot overwrite edits made while it is in flight", async ({
+  page,
+}) => {
+  await page
+    .getByRole("button")
+    .filter({ hasText: "How do I configure webhook retries?" })
+    .click();
+  await page
+    .getByRole("button", { name: "Start investigation", exact: true })
+    .click();
+  const reply = page.getByRole("textbox", { name: "Customer reply draft" });
+  await expect(reply).toBeVisible();
+  let release!: () => void;
+  let received!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requested = new Promise<void>((resolve) => {
+    received = resolve;
+  });
+  let writes = 0;
+  await page.route("**/api/runs/*/draft", async (route) => {
+    writes++;
+    if (writes === 1) {
+      received();
+      await gate;
+    }
+    await route.continue();
+  });
+  await reply.fill("First saved wording.");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await requested;
+  await expect(
+    page.getByRole("button", { name: "Saving…", exact: true }),
+  ).toBeDisabled();
+  await reply.fill("Revised wording written during the save.");
+  expect(writes).toBe(1);
+  release();
+  await expect(
+    page.getByRole("button", { name: "Save draft", exact: true }),
+  ).toBeEnabled();
+  await expect(page.locator(".reply-heading > span")).toHaveText(
+    "Unsaved changes",
+  );
+  await expect(reply).toHaveValue("Revised wording written during the save.");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Saved", exact: true }),
+  ).toBeVisible();
+  expect(writes).toBe(2);
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await page
+    .getByRole("button")
+    .filter({ hasText: "How do I configure webhook retries?" })
+    .click();
+  await expect(reply).toHaveValue("Revised wording written during the save.");
+});
+
+test("an earlier ticket's delayed error does not appear on the selected ticket", async ({
+  page,
+}) => {
+  let release!: () => void;
+  let received!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requested = new Promise<void>((resolve) => {
+    received = resolve;
+  });
+  await page.route("**/api/tickets/*/runs", async (route) => {
+    received();
+    await gate;
+    await route.fulfill({
+      status: 503,
+      json: { detail: "First ticket request failed" },
+    });
+  });
+  await page
+    .getByRole("button", { name: "Start investigation", exact: true })
+    .click();
+  await requested;
+  await page
+    .getByRole("button")
+    .filter({ hasText: "Webhook deliveries have stopped" })
+    .click();
+  await expect(page.locator("#ticket-workspace h2")).toHaveText(
+    "Webhook deliveries have stopped",
+  );
+  release();
+  await expect(
+    page.getByRole("button", { name: "Start investigation", exact: true }),
+  ).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a delayed poll cannot undo a declined repair on screen", async ({
+  page,
+}) => {
+  await page
+    .getByRole("button", { name: "Start investigation", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Decline", exact: true }),
+  ).toBeVisible();
+  let release!: () => void;
+  let received!: () => void;
+  let delayed = false;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requested = new Promise<void>((resolve) => {
+    received = resolve;
+  });
+  await page.route(/\/api\/runs\/[0-9a-f-]+$/, async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    if (!delayed && snapshot.status === "waiting_for_approval") {
+      delayed = true;
+      received();
+      await gate;
+    }
+    await route.fulfill({ response, json: snapshot });
+  });
+  await requested;
+  await page.getByRole("button", { name: "Decline", exact: true }).click();
+  await expect(page.locator(".run-heading strong")).toHaveText("Needs review");
+  const staleResponse = page.waitForResponse(async (response) => {
+    if (!/\/api\/runs\/[0-9a-f-]+$/.test(response.url())) return false;
+    return (await response.json()).status === "waiting_for_approval";
+  });
+  release();
+  await (await staleResponse).finished();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect(page.locator(".run-heading strong")).toHaveText("Needs review");
+  await expect(
+    page.getByRole("button", { name: "Approve & execute", exact: true }),
+  ).toHaveCount(0);
 });

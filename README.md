@@ -10,17 +10,17 @@ A support desk for SaaS tickets. It reads account data and product documentation
 
 ## What it does
 
-A customer reports a problem. The investigator reads account and event data through scoped MCP tools, finds the applicable versioned procedure, and returns evidence with a proposed next step. An operator reviews the exact event and expected effect. The worker executes the approved operation once, reads the account again, and prepares a customer reply.
+The investigator reads the account, event history, and documentation for the customer's product version. If it finds a repair, the operator reviews the event and expected change before approving it. The worker then runs that operation and reads the account again to check the result.
 
 | Workflow | Investigation | Possible outcome |
 | --- | --- | --- |
 | Paid subscription, missing access | Payment, entitlement, failed event, recovery procedure | Approve reprocessing; verify Pro access |
 | Integration stopped delivering | Configuration, attempts, cooldown, destination response | Approve one eligible retry; verify acknowledgement |
-| Product setup question | Account version and applicable documentation | Grounded answer, clarification, or escalation |
+| Product setup question | Account version and applicable documentation | Documented instructions, a question, or manual review |
 
 Permanent credential errors, conflicting payment records, stale state, missing evidence, and a repair without the expected effect require human review. Customer replies remain editable drafts; the application does not send them.
 
-The connected SaaS is a **synthetic, stateful HTTP laboratory** with its own database. Account reads, operation receipts, state changes, and verification actually occur. The demo has no real customers or payment processing.
+The demo connects to a sample SaaS service with its own HTTP API and database. Repairs change those sample records, and the worker checks them through the API. There are no real customers or payments.
 
 ## Try the demo
 
@@ -34,7 +34,7 @@ Open [saipport.gulevskii.dev](https://saipport.gulevskii.dev). Each visitor rece
 
 The hosted demo runs in **Offline** mode: OpenRouter rejects requests from the demonstration server network with HTTP 403, so Live is disabled there. A locally configured installation can use Live.
 
-**Offline** is a reproducible tool driver using the same real APIs, MCP, policies, worker, and verification. **Live** mode uses a free OpenRouter model to choose tools and write the findings. Live access depends on the configured development key, provider availability, and quotas. Errors stay visible; there is no paid fallback.
+Offline follows a fixed investigation script. Live uses a free OpenRouter model to choose tools and write the findings. Both use the same MCP tools, approval checks, worker, and verification. Live requires a configured key and an available free route. Provider errors appear in the run, and the app does not switch to a paid model.
 
 [Approval screen](docs/media/approval.png) · [Verified repair](docs/media/repair-verified.png) · [Mobile workspace](docs/media/mobile.png)
 
@@ -64,13 +64,13 @@ To enable live investigation, set `OPENROUTER_API_KEY` in `.env` and restart API
 
 **Python 3.12 · FastAPI · PostgreSQL 17 · React · TypeScript · Vite · MCP · Docker Compose**
 
-- Durable PostgreSQL jobs with renewable leases, checkpoints, cancellation, and bounded recovery.
-- Seven typed tools through a real stdio MCP adapter. Delegated access binds tenant, actor, run, and the current worker lease.
-- Version-filtered lexical retrieval using PostgreSQL full-text search, a trusted ticket-family filter, and an evaluated fallback.
-- Backend-controlled proposals with an immutable payload, digest, expected account version, and operator-only decisions.
-- Idempotent external operations, receipt reconciliation, and fresh verification before declaring a successful repair.
-- Tenant-scoped sessions, request/run/model quotas, expiring sample workspaces, private service networks, and a non-root application image.
-- Responsive support workspace, SSE with polling fallback, accessible dialogs, persistent local draft edits, and observable execution records.
+The API stores jobs in PostgreSQL. A worker claims each job with a renewable lease and records its progress so interrupted execution can resume. Cancellation stops further work; if an operation already returned a receipt, recovery checks that receipt before attempting anything again.
+
+Seven typed tools run through a stdio MCP adapter. Each delegated token identifies the tenant, actor, run, and current worker lease. Documentation search uses PostgreSQL full-text search and filters by ticket family and product version.
+
+The backend creates repair proposals with a fixed payload, checksum, and expected account version. Only an operator can approve one. The worker rechecks the account, uses an idempotency key for the operation, and verifies its effect with another API read.
+
+The workspace receives progress over SSE with a polling fallback. Draft edits survive ticket switches and reloads. The public demo limits requests and runs per workspace and expires unused sample workspaces.
 
 The model cannot approve its own action, execute arbitrary code, choose another tenant, issue refunds, or change credentials. Search is lexical; semantic embeddings are a documented future option, not an implemented feature.
 
@@ -95,13 +95,13 @@ Observed development results:
 
 | Check | Result | Scope |
 | --- | --- | --- |
-| Backend | 45 passing tests | Real PostgreSQL, HTTP laboratory, MCP, permissions, cancellation, recovery, and retention |
-| Browser | 15 passing scenarios | Three workflows, decline/roles, draft recovery, keyboard dialogs, outage recovery, 320–1024px layouts, automated WCAG A/AA checks |
+| Backend | 48 passing tests | Real PostgreSQL, HTTP laboratory, MCP, permissions, cancellation, recovery, and retention |
+| Browser | 18 passing scenarios | Workflows, delayed saves and status updates, ticket switches, roles, recovery, keyboard dialogs, responsive layouts, automated WCAG A/AA checks |
 | Workflow evaluation | 36/36 expected outcomes; zero duplicate effects | Deterministic driver; 24 development and 12 holdout cases |
 | Retrieval | 20/24 baseline → 21/24; long queries 0/6 → 6/6 | Four applicable synthetic documents; lexical retrieval |
 | Live development checks | Three canonical families completed; billing also checked on a pinned free model | Stored model/tool traces; provider-reported cost $0 |
 
-These are small synthetic checks, not general LLM accuracy, a complete accessibility audit, or measured production impact. Historical live failures are retained alongside successful runs. See [methodology and raw reports](docs/evaluations.md) and the [release audit](docs/release-audit.md) and [November follow-up](docs/audit-2026-11-15.md).
+These are small synthetic checks, not general LLM accuracy, a complete accessibility audit, or measured production impact. Historical live failures are retained alongside successful runs. See [methodology and raw reports](docs/evaluations.md), the [release audit](docs/release-audit.md), [15 November follow-up](docs/audit-2026-11-15.md), and [29 November review](docs/audit-2026-11-29.md).
 
 ## Deployment and boundaries
 

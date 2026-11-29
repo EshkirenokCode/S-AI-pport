@@ -5,7 +5,9 @@ from uuid import uuid4
 
 import jwt
 import psycopg
+import pytest
 from conftest import approve, investigate
+from psycopg.types.json import Jsonb
 
 from app.db import Database
 from app.maintenance import expire_workspaces
@@ -205,3 +207,21 @@ def test_investigating_a_repaired_delivery_does_not_reopen_it(client):
     detail = client.get("/api/tickets/" + ticket["id"]).raise_for_status().json()
     assert detail["ticket"]["status"] == "resolved"
     assert detail["account"]["version"] == 2
+
+
+@pytest.mark.parametrize("retry_after", [None, "not-a-date", "2026-01-01T00:00:00"])
+def test_invalid_retry_time_requires_review_instead_of_failing(client, stack, retry_after):
+    ticket = next(t for t in client.get("/api/tickets").json() if t["scenario"] == "delivery_transient")
+    with psycopg.connect(stack.env["SANDBOX_DATABASE_URL"], autocommit=True) as connection:
+        connection.execute(
+            "UPDATE accounts SET state=jsonb_set(state,'{delivery,event,retry_after}',%s) WHERE id=%s",
+            (Jsonb(retry_after), ticket["account_id"]),
+        )
+    _, run = investigate(client, "delivery_transient")
+    assert run["status"] == "needs_human"
+    assert run["error"] is None
+    assert run["actions"] == []
+    assert any("cooldown is unknown" in item for item in run["result"]["missing_information"])
+    account = client.get("/api/tickets/" + ticket["id"]).raise_for_status().json()["account"]
+    assert account["version"] == 1
+    assert len(account["delivery"]["event"]["attempts"]) == 1
