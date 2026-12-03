@@ -4,7 +4,7 @@ A support desk for SaaS tickets. It reads account data and product documentation
 
 [![checks](https://github.com/EshkirenokCode/S-AI-pport/actions/workflows/ci.yml/badge.svg)](https://github.com/EshkirenokCode/S-AI-pport/actions/workflows/ci.yml)
 
-[Open the demo](https://saipport.gulevskii.dev) · [Watch the walkthrough](docs/media/walkthrough.webm) · [Architecture](docs/architecture.md) · [Evaluation results](docs/evaluations.md)
+[Open the demo](https://saipport.gulevskii.dev) · [Architecture](docs/architecture.md) · [Evaluation results](docs/evaluations.md)
 
 ![The support workspace: inbox, incident, investigation, and account context](docs/media/workspace.png)
 
